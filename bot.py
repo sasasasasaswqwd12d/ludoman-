@@ -1,77 +1,127 @@
 import discord
 from discord.ext import commands
 import os
-from dotenv import load_dotenv
+import sys
 
-# Загрузка переменных окружения
-load_dotenv()
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 
-# Конфигурация
-TOKEN = os.getenv('BOT_TOKEN')
-if not TOKEN:
-    print("❌ Не указан BOT_TOKEN в .env файле!")
-    exit(1)
+from config import config
+from database.database import Database
+from utils.logger import logger
+from utils.views import ApplicationReviewView
 
-ADMIN_ROLE = 1458801623047340062
-REVIEW_ROLES = [1458801623047340062, 1458801592215142485]
-MEMBER_ROLE_1 = 1458801407418171537
-MEMBER_ROLE_2 = 1458802152058126437
-
-# Инициализация бота
 intents = discord.Intents.default()
 intents.message_content = True
 intents.members = True
+intents.guilds = True
 
-bot = commands.Bot(command_prefix='/', intents=intents, help_command=None)
+class WagnerBot(commands.Bot):
+    def __init__(self):
+        super().__init__(
+            command_prefix=config.PREFIX,
+            intents=intents,
+            help_command=None
+        )
 
-@bot.event
-async def on_ready():
-    print(f'✅ Бот {bot.user} успешно запущен!')
-    print(f'📊 Серверов: {len(bot.guilds)}')
+        self.db = Database(db_path=config.DB_PATH)
+        self.logger = logger
+        self.config = config
 
-    await bot.change_presence(
-        activity=discord.Activity(
-            type=discord.ActivityType.watching,
-            name="заявки семьи WAGNER 👑"
-        ),
-        status=discord.Status.online
-    )
+        self.log_channel = None
 
-    print('🎮 Бот готов к работе!')
+    async def setup_hook(self):
+        await self.load_cogs()
+        await self.tree.sync()
+        self.logger.success("✅ Бот настроен!")
 
-@bot.hybrid_command(name="тест", description="Тестовая команда")
-async def тест(ctx):
-    """Простая тестовая команда"""
-    embed = discord.Embed(
-        title="✅ Тест",
-        description="Бот работает корректно!",
-        color=0x8B0000
-    )
-    await ctx.send(embed=embed)
+    async def load_cogs(self):
+        from cogs.admin import AdminCog
+        from cogs.stats import StatsCog
 
-@bot.hybrid_command(name="помощь", description="Показывает команды бота")
+        try:
+            await self.add_cog(AdminCog(self, self.db, self.logger, self.config))
+            await self.add_cog(StatsCog(self, self.db, self.logger, self.config))
+            self.logger.success("✅ Модули загружены!")
+        except Exception as e:
+            self.logger.error(f"❌ Ошибка загрузки модулей: {str(e)}")
+
+    async def on_ready(self):
+        self.logger.success(f"✅ Бот {self.user} запущен!")
+        self.logger.info(f"📊 Серверов: {len(self.guilds)}")
+
+        if self.config.LOG_CHANNEL_ID:
+            for guild in self.guilds:
+                self.log_channel = guild.get_channel(self.config.LOG_CHANNEL_ID)
+                if self.log_channel:
+                    break
+
+        if self.log_channel:
+            self.logger.info(f"📝 Канал логов: #{self.log_channel.name}")
+        else:
+            self.logger.warning("⚠️ Канал логов не найден!")
+
+        await self.change_presence(
+            activity=discord.Activity(
+                type=discord.ActivityType.watching,
+                name=f"заявки семьи {self.config.FAMILY_NAME} 👑"
+            ),
+            status=discord.Status.online
+        )
+
+        self.logger.success("🎮 Бот готов!")
+
+    async def on_application_command(self, ctx):
+        self.logger.command(str(ctx.user), ctx.command.name, ctx.guild.name if ctx.guild else "DM")
+        self.db.add_log(
+            action=f"command_{ctx.command.name}",
+            user=ctx.user
+        )
+
+bot = WagnerBot()
+
+@bot.hybrid_command(name="помощь", description="Показывает все команды бота")
 async def помощь(ctx):
     embed = discord.Embed(
-        title="🛠️ КОМАНДЫ БОТА WAGNER",
-        description="Бот системы набора в семью WAGNER",
-        color=0x8B0000
+        title=f"🛠️ КОМАНДЫ БОТА {config.FAMILY_NAME}",
+        description="Полный список команд",
+        color=config.EMBED_COLOR
     )
 
     embed.add_field(
-        name="Основные команды",
-        value="`/тест` - Проверка работы бота\n`/помощь` - Показать это сообщение",
+        name="👑 **АДМИНИСТРАТОРЫ**",
+        value=(
+            "`/набор [канал]` - Открыть набор в семью\n"
+            "`/закрыть_набор [канал]` - Закрыть набор\n"
+            "`/найти_заявку [поиск]` - Найти заявку"
+        ),
         inline=False
     )
 
+    embed.add_field(
+        name="📊 **СТАТИСТИКА**",
+        value=(
+            "`/статистика` - Показать статистику\n"
+            "`/логи [количество]` - Показать логи\n"
+            "`/мои_заявки` - Мои заявки"
+        ),
+        inline=False
+    )
+
+    embed.add_field(
+        name="ℹ️ **ИНФОРМАЦИЯ**",
+        value="`/помощь` - Показать это сообщение",
+        inline=False
+    )
+
+    embed.set_footer(text=config.EMBED_FOOTER_TEXT)
     await ctx.send(embed=embed, ephemeral=True)
 
-# Запуск бота
 if __name__ == "__main__":
-    print("🚀 Запуск бота семьи WAGNER...")
+    logger.info(f"🚀 Запуск бота семьи {config.FAMILY_NAME}...")
 
     try:
-        bot.run(TOKEN)
+        bot.run(config.BOT_TOKEN)
     except discord.LoginFailure:
-        print("❌ Неверный токен бота! Проверьте .env файл")
+        logger.critical("❌ Неверный токен бота!")
     except Exception as e:
-        print(f"❌ Ошибка при запуске: {str(e)}")
+        logger.critical(f"❌ Ошибка: {str(e)}")

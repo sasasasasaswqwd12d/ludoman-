@@ -11,7 +11,7 @@ class Application:
     age: int
     real_name: str
     source: str
-    status: str  # pending, approved, rejected, called
+    status: str
     reason: Optional[str] = None
     reviewer_id: Optional[int] = None
     reviewer_name: Optional[str] = None

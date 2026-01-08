@@ -2,7 +2,6 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 import datetime
-import io
 
 class StatsCog(commands.Cog):
     def __init__(self, bot, db, logger, config):
@@ -12,7 +11,6 @@ class StatsCog(commands.Cog):
         self.config = config
 
     def has_review_role():
-        """Кастомный декоратор для проверки ролей ревьювера"""
         async def predicate(interaction: discord.Interaction):
             from config import config as cfg
             user_roles = [role.id for role in interaction.user.roles]
@@ -56,42 +54,26 @@ class StatsCog(commands.Cog):
             inline=False
         )
 
-        # Визуализация статистики с помощью ASCII графика
+        # ASCII график
         if stats_data['total_applications'] > 0:
-            chart_text = self.generate_ascii_chart(stats_data)
-            embed.add_field(
-                name="📊 Визуализация",
-                value=f"```{chart_text}```",
-                inline=False
-            )
-
-        # Самые активные дни
-        weekly_stats = self.db.get_weekly_stats()
-        if weekly_stats:
-            embed.add_field(
-                name="📅 Активность по дням",
-                value=self.format_weekly_stats(weekly_stats),
-                inline=False
-            )
+            chart = self.generate_ascii_chart(stats_data)
+            embed.add_field(name="📊 Визуализация", value=f"```{chart}```", inline=False)
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
     def generate_ascii_chart(self, stats_data):
-        """Генерирует ASCII график статистики"""
         total = stats_data['total_applications']
         if total == 0:
-            return "Нет данных для графика"
+            return "Нет данных"
 
         approved = stats_data['approved_applications']
         rejected = stats_data['rejected_applications']
         pending = stats_data['pending_applications']
 
-        # Проценты
         approved_pct = (approved / total * 100) if total > 0 else 0
         rejected_pct = (rejected / total * 100) if total > 0 else 0
         pending_pct = (pending / total * 100) if total > 0 else 0
 
-        # Создаем ASCII бар
         bar_length = 20
 
         approved_bar = "█" * int(approved_pct * bar_length / 100)
@@ -103,25 +85,6 @@ class StatsCog(commands.Cog):
         chart += f"⏳ В ожидании: {pending_bar} {pending_pct:.1f}% ({pending})"
 
         return chart
-
-    def format_weekly_stats(self, weekly_stats):
-        """Форматирует статистику по дням недели"""
-        days_map = {
-            0: "Понедельник",
-            1: "Вторник",
-            2: "Среда",
-            3: "Четверг",
-            4: "Пятница",
-            5: "Суббота",
-            6: "Воскресенье"
-        }
-
-        text = ""
-        for day_num, count in weekly_stats.items():
-            day_name = days_map.get(day_num, f"День {day_num}")
-            text += f"• **{day_name}:** {count} заявок\n"
-
-        return text
 
     @app_commands.command(name="логи", description="Показывает последние действия")
     @has_review_role()
@@ -157,11 +120,7 @@ class StatsCog(commands.Cog):
                 value += f"**Детали:** {log.details[:100]}...\n" if len(log.details) > 100 else f"**Детали:** {log.details}\n"
             value += f"**Время:** {log.created_at.strftime('%d.%m.%Y %H:%M')}"
 
-            embed.add_field(
-                name=f"#{log.id}",
-                value=value,
-                inline=False
-            )
+            embed.add_field(name=f"#{log.id}", value=value, inline=False)
 
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
@@ -181,11 +140,11 @@ class StatsCog(commands.Cog):
 
         embed = discord.Embed(
             title=f"📋 ВАШИ ЗАЯВКИ ({len(applications)})",
-            description="История ваших заявок в семью WAGNER",
+            description="История ваших заявок",
             color=discord.Color.blue()
         )
 
-        for app in applications[:5]:  # Показываем последние 5 заявок
+        for app in applications[:5]:
             status_emoji = {
                 'pending': '⏳',
                 'called': '📞',
@@ -206,8 +165,7 @@ class StatsCog(commands.Cog):
                     f"**Статус:** {status_text}\n"
                     f"**Ник в игре:** {app.nickname}\n"
                     f"**Возраст:** {app.age}\n"
-                    f"**Подана:** {app.created_at.strftime('%d.%m.%Y %H:%M')}\n"
-                    f"**Обновлена:** {app.updated_at.strftime('%d.%m.%Y %H:%M')}"
+                    f"**Подана:** {app.created_at.strftime('%d.%m.%Y %H:%M')}"
                 ),
                 inline=False
             )
@@ -218,6 +176,5 @@ class StatsCog(commands.Cog):
         await interaction.response.send_message(embed=embed, ephemeral=True)
 
 async def setup(bot):
-    """Функция для загрузки кога"""
     from config import config
     await bot.add_cog(StatsCog(bot, bot.db, bot.logger, config))

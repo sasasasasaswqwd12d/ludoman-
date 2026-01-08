@@ -1,12 +1,8 @@
-# .gitignore
+# Файлы окружения
 .env
 *.env
 .env.local
 .env.*.local
-
-# Логи
-logs/
-*.log
 
 # База данных
 data/
@@ -14,7 +10,11 @@ data/
 *.sqlite
 *.sqlite3
 
-# Питон
+# Логи
+logs/
+*.log
+
+# Python
 __pycache__/
 *.py[cod]
 *$py.class

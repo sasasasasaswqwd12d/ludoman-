@@ -32,7 +32,7 @@ class ApplicationModal(Modal):
 
         self.source = TextInput(
             label="4. Откуда узнали о семье?",
-            placeholder="Например: от друга, с форума, видел в городе и т.д.",
+            placeholder="Например: от друга, с форума и т.д.",
             required=True,
             style=discord.TextStyle.paragraph,
             max_length=200
@@ -48,9 +48,9 @@ class ApplicationModal(Modal):
             # Проверяем возраст
             try:
                 age_int = int(self.age.value)
-                if age_int < 14:
+                if age_int < self.config.MIN_AGE:
                     await interaction.response.send_message(
-                        "❌ Вам должно быть не менее 14 лет для подачи заявки!",
+                        f"❌ Вам должно быть не менее {self.config.MIN_AGE} лет для подачи заявки!",
                         ephemeral=True
                     )
                     return
@@ -61,7 +61,7 @@ class ApplicationModal(Modal):
                 )
                 return
 
-            # Создаем заявку в БД
+            # Создаем заявку
             app_id = self.db.create_application(
                 user=interaction.user,
                 nickname=self.nickname.value,
@@ -71,11 +71,7 @@ class ApplicationModal(Modal):
             )
 
             # Логируем
-            self.logger.application_event(
-                "Подана новая заявка",
-                str(interaction.user),
-                app_id
-            )
+            self.logger.application_event("Подана новая заявка", str(interaction.user), app_id)
             self.db.add_log(
                 action="application_submitted",
                 user=interaction.user,
@@ -99,10 +95,11 @@ class ApplicationModal(Modal):
             )
 
 class ApplicationView(View):
-    def __init__(self, db, logger):
+    def __init__(self, db, logger, config):
         super().__init__(timeout=None)
         self.db = db
         self.logger = logger
+        self.config = config
 
         apply_button = Button(
             label="📝 Подать заявку",
@@ -113,14 +110,15 @@ class ApplicationView(View):
         self.add_item(apply_button)
 
     async def apply_callback(self, interaction: discord.Interaction):
-        modal = ApplicationModal(self.db, self.logger)
+        modal = ApplicationModal(self.db, self.logger, self.config)
         await interaction.response.send_modal(modal)
 
 class ApplicationReviewView(View):
-    def __init__(self, db, logger, application_id: int):
+    def __init__(self, db, logger, config, application_id: int):
         super().__init__(timeout=None)
         self.db = db
         self.logger = logger
+        self.config = config
         self.application_id = application_id
 
         # Кнопка вызова на обзвон
@@ -151,10 +149,8 @@ class ApplicationReviewView(View):
         self.add_item(reject_button)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
-        # ID ролей для проверки заявок
-        REVIEW_ROLES = [1458801623047340062, 1458801592215142485]
         user_roles = [role.id for role in interaction.user.roles]
-        return any(role_id in REVIEW_ROLES for role_id in user_roles)
+        return any(role_id in self.config.REVIEW_ROLES for role_id in user_roles)
 
     async def call_callback(self, interaction: discord.Interaction):
         app = self.db.get_application(self.application_id)
@@ -169,7 +165,7 @@ class ApplicationReviewView(View):
             return
 
         try:
-            # Обновляем статус в БД
+            # Обновляем статус
             self.db.update_application_status(
                 app_id=self.application_id,
                 status='called',
@@ -195,32 +191,20 @@ class ApplicationReviewView(View):
                 title="📞 ВЫЗОВ НА ОБЗВОН",
                 description=(
                     f"**{user.mention}, вы были вызваны на обзвон!**\n\n"
-                    "🕐 **Заходите в любой войс-канал** для прохождения собеседования\n"
+                    "🕐 **Заходите в любой войс-канал**\n"
                     "🎤 **Убедитесь, что микрофон работает**\n"
                     "👥 **Ожидайте подключения администратора**\n\n"
-                    "**📋 Детали заявки:**\n"
-                    f"• **ID заявки:** #{self.application_id}\n"
-                    f"• **Ник в игре:** {app.nickname}\n"
-                    f"• **Администратор:** {interaction.user.mention}\n\n"
-                    "Ждем вас для дальнейшего общения! 👑"
+                    f"**📋 Детали:**\n• ID: #{self.application_id}\n• Ник: {app.nickname}\n• Админ: {interaction.user.mention}"
                 ),
                 color=discord.Color.gold(),
                 timestamp=datetime.datetime.now()
             )
-            embed.set_footer(text="Семья WAGNER | Система заявок")
+            embed.set_footer(text="Семья WAGNER")
 
             await user.send(embed=embed)
 
             # Обновляем сообщение заявки
-            original_embed = interaction.message.embeds[0]
-            original_embed.color = discord.Color.gold()
-            original_embed.add_field(
-                name="📞 Статус",
-                value=f"ВЫЗВАН НА ОБЗВОН\nАдминистратор: {interaction.user.mention}",
-                inline=False
-            )
-
-            await interaction.message.edit(embed=original_embed)
+            await self.update_application_embed(interaction, "📞 ВЫЗВАН НА ОБЗВОН", discord.Color.gold())
 
             await interaction.response.send_message(
                 f"✅ Пользователь {user.mention} вызван на обзвон!",
@@ -229,10 +213,7 @@ class ApplicationReviewView(View):
 
         except Exception as e:
             self.logger.error(f"Ошибка при вызове на обзвон: {str(e)}")
-            await interaction.response.send_message(
-                f"❌ Ошибка: {str(e)}",
-                ephemeral=True
-            )
+            await interaction.response.send_message(f"❌ Ошибка: {str(e)}", ephemeral=True)
 
     async def approve_callback(self, interaction: discord.Interaction):
         app = self.db.get_application(self.application_id)
@@ -246,14 +227,10 @@ class ApplicationReviewView(View):
             await interaction.response.send_message("❌ Пользователь не найден на сервере!", ephemeral=True)
             return
 
-        # ID ролей для выдачи
-        MEMBER_ROLE_1 = 1458801407418171537
-        MEMBER_ROLE_2 = 1458802152058126437
-
         try:
             # Получаем роли
-            role1 = guild.get_role(MEMBER_ROLE_1)
-            role2 = guild.get_role(MEMBER_ROLE_2)
+            role1 = guild.get_role(self.config.MEMBER_ROLE_1)
+            role2 = guild.get_role(self.config.MEMBER_ROLE_2)
 
             if not role1 or not role2:
                 await interaction.response.send_message("❌ Роли не найдены на сервере!", ephemeral=True)
@@ -262,7 +239,7 @@ class ApplicationReviewView(View):
             # Выдаем роли
             await user.add_roles(role1, role2)
 
-            # Обновляем статус в БД
+            # Обновляем статус
             self.db.update_application_status(
                 app_id=self.application_id,
                 status='approved',
@@ -280,45 +257,33 @@ class ApplicationReviewView(View):
                 action="application_approved",
                 user=interaction.user,
                 target=user,
-                details=f"Заявка #{self.application_id}, выданы роли: {role1.name}, {role2.name}"
+                details=f"Выданы роли: {role1.name}, {role2.name}"
             )
 
             # Отправляем сообщение пользователю
             embed = discord.Embed(
                 title="🎉 ПОЗДРАВЛЯЕМ!",
                 description=(
-                    f"**Дорогой {user.name}, твоя заявка #{self.application_id} в семью WAGNER одобрена!**\n\n"
+                    f"**Дорогой {user.name}, твоя заявка #{self.application_id} в семью {self.config.FAMILY_NAME} одобрена!**\n\n"
                     "🎮 **Теперь ты официальный член нашей семьи!**\n"
-                    "👑 **В игре смени фамилию на: `WAGNER`**\n"
-                    "📋 **Обязательно ознакомься с правилами семьи**\n"
-                    "🎤 **Будь активен в голосовых каналах**\n\n"
-                    "**🎁 Тебе выданы роли на сервере:**\n"
-                    f"• {role1.mention}\n"
-                    f"• {role2.mention}\n\n"
-                    "**👑 Добро пожаловать в семью!** 💪"
+                    f"👑 **В игре смени фамилию на: `{self.config.FAMILY_NAME}`**\n"
+                    "📋 **Обязательно ознакомься с правилами семьи**\n\n"
+                    f"**🎁 Тебе выданы роли:**\n• {role1.mention}\n• {role2.mention}\n\n"
+                    "👑 **Добро пожаловать в семью!** 💪"
                 ),
                 color=discord.Color.green(),
                 timestamp=datetime.datetime.now()
             )
-            embed.set_footer(text="Семья WAGNER | Добро пожаловать в семью!")
+            embed.set_footer(text=f"Семья {self.config.FAMILY_NAME}")
 
             await user.send(embed=embed)
 
             # Обновляем сообщение заявки
-            original_embed = interaction.message.embeds[0]
-            original_embed.color = discord.Color.green()
-            original_embed.add_field(
-                name="✅ Статус",
-                value=f"ОДОБРЕНО\nАдминистратор: {interaction.user.mention}",
-                inline=False
+            await self.update_application_embed(
+                interaction,
+                f"✅ ОДОБРЕНО\nРоли выданы: {role1.mention}, {role2.mention}",
+                discord.Color.green()
             )
-            original_embed.add_field(
-                name="🎉 Принят в семью",
-                value=f"Пользователь получил роли: {role1.mention}, {role2.mention}",
-                inline=False
-            )
-
-            await interaction.message.edit(embed=original_embed, view=None)
 
             await interaction.response.send_message(
                 f"✅ Пользователь {user.mention} принят в семью и получил роли!",
@@ -327,21 +292,35 @@ class ApplicationReviewView(View):
 
         except Exception as e:
             self.logger.error(f"Ошибка при одобрении заявки: {str(e)}")
-            await interaction.response.send_message(
-                f"❌ Ошибка: {str(e)}",
-                ephemeral=True
-            )
+            await interaction.response.send_message(f"❌ Ошибка: {str(e)}", ephemeral=True)
 
     async def reject_callback(self, interaction: discord.Interaction):
-        # Создаем модальное окно для указания причины отказа
-        modal = RejectModal(self.db, self.logger, self.application_id)
+        modal = RejectModal(self.db, self.logger, self.config, self.application_id)
         await interaction.response.send_modal(modal)
 
+    async def update_application_embed(self, interaction: discord.Interaction, status_text: str, color: discord.Color):
+        """Обновляет embed заявки"""
+        try:
+            message = await interaction.channel.fetch_message(interaction.message.id)
+            if message.embeds:
+                embed = message.embeds[0]
+                embed.color = color
+                # Добавляем или обновляем поле статуса
+                fields = [field for field in embed.fields if field.name != "📊 Статус"]
+                embed.clear_fields()
+                for field in fields:
+                    embed.add_field(name=field.name, value=field.value, inline=field.inline)
+                embed.add_field(name="📊 Статус", value=status_text, inline=False)
+                await message.edit(embed=embed)
+        except Exception as e:
+            self.logger.error(f"Ошибка обновления embed: {str(e)}")
+
 class RejectModal(Modal):
-    def __init__(self, db, logger, application_id: int):
+    def __init__(self, db, logger, config, application_id: int):
         super().__init__(title="❌ Укажите причину отказа")
         self.db = db
         self.logger = logger
+        self.config = config
         self.application_id = application_id
 
         self.reason = TextInput(
@@ -367,7 +346,7 @@ class RejectModal(Modal):
             return
 
         try:
-            # Обновляем статус в БД
+            # Обновляем статус
             self.db.update_application_status(
                 app_id=self.application_id,
                 status='rejected',
@@ -386,43 +365,36 @@ class RejectModal(Modal):
                 action="application_rejected",
                 user=interaction.user,
                 target=user,
-                details=f"Заявка #{self.application_id}, причина: {self.reason.value[:100]}..."
+                details=f"Причина: {self.reason.value[:100]}..."
             )
 
             # Отправляем сообщение пользователю
             embed = discord.Embed(
                 title="❌ ЗАЯВКА ОТКЛОНЕНА",
                 description=(
-                    f"**К сожалению, ваша заявка #{self.application_id} в семью WAGNER была отклонена.**\n\n"
+                    f"**К сожалению, ваша заявка #{self.application_id} в семью {self.config.FAMILY_NAME} отклонена.**\n\n"
                     f"📋 **Причина отказа:**\n{self.reason.value}\n\n"
-                    "💡 **Вы можете подать заявку повторно через 14 дней,**\n"
-                    "**если исправите указанные недочеты.**\n\n"
-                    "**📞 По вопросам обращайтесь к администрации**\n\n"
+                    "💡 **Можно подать заявку повторно через 14 дней**\n\n"
                     "Удачи в дальнейших поисках! 🤝"
                 ),
                 color=discord.Color.red(),
                 timestamp=datetime.datetime.now()
             )
-            embed.set_footer(text="Семья WAGNER | Система заявок")
+            embed.set_footer(text=f"Семья {self.config.FAMILY_NAME}")
 
             await user.send(embed=embed)
 
             # Обновляем сообщение заявки
             message = await interaction.channel.fetch_message(interaction.message.id)
-            original_embed = message.embeds[0]
-            original_embed.color = discord.Color.red()
-            original_embed.add_field(
-                name="❌ Статус",
-                value=f"ОТКЛОНЕНО\nАдминистратор: {interaction.user.mention}",
-                inline=False
-            )
-            original_embed.add_field(
-                name="📋 Причина",
-                value=self.reason.value,
-                inline=False
-            )
-
-            await message.edit(embed=original_embed, view=None)
+            if message.embeds:
+                embed = message.embeds[0]
+                embed.color = discord.Color.red()
+                fields = [field for field in embed.fields if field.name != "📊 Статус"]
+                embed.clear_fields()
+                for field in fields:
+                    embed.add_field(name=field.name, value=field.value, inline=field.inline)
+                embed.add_field(name="📊 Статус", value=f"❌ ОТКЛОНЕНО\nПричина: {self.reason.value[:100]}...", inline=False)
+                await message.edit(embed=embed, view=None)
 
             await interaction.response.send_message(
                 f"✅ Пользователю {user.mention} отправлено уведомление об отказе.",
@@ -431,7 +403,4 @@ class RejectModal(Modal):
 
         except Exception as e:
             self.logger.error(f"Ошибка при отклонении заявки: {str(e)}")
-            await interaction.response.send_message(
-                f"❌ Ошибка: {str(e)}",
-                ephemeral=True
-            )
+            await interaction.response.send_message(f"❌ Ошибка: {str(e)}", ephemeral=True)

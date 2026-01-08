@@ -11,11 +11,9 @@ class Logger:
         self.logger = logging.getLogger(name)
         self.logger.setLevel(logging.DEBUG)
 
-        # Создаем папку для логов если ее нет
         if not os.path.exists('logs'):
             os.makedirs('logs')
 
-        # Файловый обработчик
         file_handler = logging.FileHandler('logs/bot.log', encoding='utf-8')
         file_handler.setLevel(logging.DEBUG)
         file_formatter = logging.Formatter(
@@ -24,18 +22,15 @@ class Logger:
         )
         file_handler.setFormatter(file_formatter)
 
-        # Консольный обработчик
         console_handler = logging.StreamHandler()
         console_handler.setLevel(logging.INFO)
         console_formatter = logging.Formatter('%(message)s')
         console_handler.setFormatter(console_formatter)
 
-        # Добавляем обработчики
         self.logger.addHandler(file_handler)
         self.logger.addHandler(console_handler)
 
     def _get_color(self, level: str):
-        """Возвращает цвет для уровня логирования"""
         colors = {
             'INFO': Fore.CYAN,
             'WARNING': Fore.YELLOW,
@@ -47,14 +42,11 @@ class Logger:
         return colors.get(level, Fore.WHITE)
 
     def log(self, level: str, message: str):
-        """Основной метод логирования"""
         color = self._get_color(level)
         timestamp = datetime.now().strftime('%H:%M:%S')
 
-        # Для файла
         self.logger.log(getattr(logging, level), message)
 
-        # Для консоли с цветом
         if level in ['SUCCESS']:
             level = 'INFO'
         console_message = f"{Fore.WHITE}[{timestamp}] {color}[{level}] {Fore.RESET}{message}"
@@ -75,26 +67,20 @@ class Logger:
     def success(self, message: str):
         self.log('SUCCESS', message)
 
-    def debug(self, message: str):
-        self.log('DEBUG', message)
-
     def command(self, user: str, command: str, guild: str = None):
-        """Логирование команд"""
         if guild:
-            message = f"{user} использовал команду {command} на сервере {guild}"
+            message = f"{user} использовал {command} на {guild}"
         else:
-            message = f"{user} использовал команду {command}"
+            message = f"{user} использовал {command}"
         self.info(message)
 
     def application_event(self, event: str, user: str, app_id: int = None, reviewer: str = None):
-        """Логирование событий заявок"""
         if app_id and reviewer:
-            message = f"{event} | Заявка #{app_id} | Пользователь: {user} | Админ: {reviewer}"
+            message = f"{event} | #{app_id} | {user} | Админ: {reviewer}"
         elif app_id:
-            message = f"{event} | Заявка #{app_id} | Пользователь: {user}"
+            message = f"{event} | #{app_id} | {user}"
         else:
-            message = f"{event} | Пользователь: {user}"
+            message = f"{event} | {user}"
         self.info(message)
 
-# Создаем глобальный логгер
 logger = Logger()
