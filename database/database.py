@@ -1,19 +1,34 @@
 import sqlite3
 import datetime
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Dict
 from .models import Application, LogEntry
 import discord
 
 class Database:
-    def __init__(self, db_path: str = "data/wagner_bot.db"):
-        self.db_path = db_path
-        self.init_db()
+    # ... существующий код ...
 
-    def get_connection(self):
-        """Создает соединение с базой данных"""
-        conn = sqlite3.connect(self.db_path)
-        conn.row_factory = sqlite3.Row
-        return conn
+    def get_weekly_stats(self) -> Dict[int, int]:
+        """Получает статистику по дням недели"""
+        with self.get_connection() as conn:
+            cursor = conn.execute("""
+                SELECT
+                    CAST(strftime('%w', created_at) AS INTEGER) as day_of_week,
+                    COUNT(*) as count
+                FROM applications
+                WHERE created_at >= DATE('now', '-30 days')
+                GROUP BY day_of_week
+                ORDER BY day_of_week
+            """)
+
+            stats = {}
+            for row in cursor:
+                # SQLite возвращает 0-6 где 0=воскресенье
+                day_num = row['day_of_week']
+                # Конвертируем в 0=понедельник, 6=воскресенье
+                day_num = (day_num + 6) % 7 if day_num == 0 else day_num - 1
+                stats[day_num] = row['count']
+
+            return stats
 
     def init_db(self):
         """Инициализирует таблицы базы данных"""

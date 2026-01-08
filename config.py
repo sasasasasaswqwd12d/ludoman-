@@ -80,20 +80,15 @@ class Config:
     )
 
     # URL картинок для embed
-    EMBED_THUMBNAIL_URL = "https://i.imgur.com/XfRl0Gb.png"  # Замените на свою
-    EMBED_FOOTER_TEXT = "Семья WAGNER | GTA5 RP"
+    EMBED_THUMBNAIL_URL = "https://i.imgur.com/example.png"  # Замените на свою
+    EMBED_FOOTER_TEXT = "Семья WAGNER | GTA5 RP | Система набора"
 
     # ========== НАСТРОЙКИ СТАТИСТИКИ ==========
-    # Включить генерацию графиков
-    ENABLE_CHARTS = True
+    # Длина ASCII графика
+    ASCII_CHART_LENGTH = 20
 
-    # Размер графика
-    CHART_WIDTH = 8
-    CHART_HEIGHT = 6
-    CHART_DPI = 100
-
-    # Цвета для графиков
-    CHART_COLORS = ['#2ecc71', '#e74c3c', '#f39c12', '#3498db']
+    # Цвета для embed статистики
+    STATS_COLORS = [0x2ecc71, 0xe74c3c, 0xf39c12, 0x3498db]
 
     # ========== ПУТИ К ФАЙЛАМ ==========
     @staticmethod

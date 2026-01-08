@@ -2,7 +2,6 @@ import discord
 from discord.ext import commands
 from discord import app_commands
 import datetime
-import matplotlib.pyplot as plt
 import io
 
 class StatsCog(commands.Cog):
@@ -57,56 +56,72 @@ class StatsCog(commands.Cog):
             inline=False
         )
 
-        # Генерация графика
-        if self.config.ENABLE_CHARTS:
-            try:
-                file = await self.generate_stats_chart(stats_data)
-                embed.set_image(url="attachment://stats.png")
-                await interaction.response.send_message(embed=embed, file=file, ephemeral=True)
-            except Exception as e:
-                self.logger.error(f"Ошибка при генерации графика: {str(e)}")
-                await interaction.response.send_message(embed=embed, ephemeral=True)
-        else:
-            await interaction.response.send_message(embed=embed, ephemeral=True)
+        # Визуализация статистики с помощью ASCII графика
+        if stats_data['total_applications'] > 0:
+            chart_text = self.generate_ascii_chart(stats_data)
+            embed.add_field(
+                name="📊 Визуализация",
+                value=f"```{chart_text}```",
+                inline=False
+            )
 
-    async def generate_stats_chart(self, stats_data):
-        """Генерирует график статистики"""
-        # Данные для графика
-        labels = ['Одобрены', 'Отклонены', 'В ожидании']
-        sizes = [
-            stats_data['approved_applications'],
-            stats_data['rejected_applications'],
-            stats_data['pending_applications']
-        ]
+        # Самые активные дни
+        weekly_stats = self.db.get_weekly_stats()
+        if weekly_stats:
+            embed.add_field(
+                name="📅 Активность по дням",
+                value=self.format_weekly_stats(weekly_stats),
+                inline=False
+            )
 
-        # Убираем нулевые значения
-        filtered_labels = []
-        filtered_sizes = []
-        for label, size in zip(labels, sizes):
-            if size > 0:
-                filtered_labels.append(label)
-                filtered_sizes.append(size)
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
-        if not filtered_sizes:
-            # Если все нули, показываем сообщение
-            raise ValueError("Нет данных для графика")
+    def generate_ascii_chart(self, stats_data):
+        """Генерирует ASCII график статистики"""
+        total = stats_data['total_applications']
+        if total == 0:
+            return "Нет данных для графика"
 
-        # Создаем график
-        plt.figure(figsize=(self.config.CHART_WIDTH, self.config.CHART_HEIGHT))
-        plt.pie(filtered_sizes, labels=filtered_labels, colors=self.config.CHART_COLORS[:len(filtered_sizes)],
-                autopct='%1.1f%%', startangle=90)
-        plt.axis('equal')
-        plt.title('Распределение заявок', fontsize=14, fontweight='bold')
+        approved = stats_data['approved_applications']
+        rejected = stats_data['rejected_applications']
+        pending = stats_data['pending_applications']
 
-        # Сохраняем в буфер
-        buf = io.BytesIO()
-        plt.savefig(buf, format='png', bbox_inches='tight', dpi=self.config.CHART_DPI)
-        plt.close()
-        buf.seek(0)
+        # Проценты
+        approved_pct = (approved / total * 100) if total > 0 else 0
+        rejected_pct = (rejected / total * 100) if total > 0 else 0
+        pending_pct = (pending / total * 100) if total > 0 else 0
 
-        # Прикрепляем к сообщению
-        file = discord.File(buf, filename='stats.png')
-        return file
+        # Создаем ASCII бар
+        bar_length = 20
+
+        approved_bar = "█" * int(approved_pct * bar_length / 100)
+        rejected_bar = "█" * int(rejected_pct * bar_length / 100)
+        pending_bar = "█" * int(pending_pct * bar_length / 100)
+
+        chart = f"✅ Одобрены: {approved_bar} {approved_pct:.1f}% ({approved})\n"
+        chart += f"❌ Отклонены: {rejected_bar} {rejected_pct:.1f}% ({rejected})\n"
+        chart += f"⏳ В ожидании: {pending_bar} {pending_pct:.1f}% ({pending})"
+
+        return chart
+
+    def format_weekly_stats(self, weekly_stats):
+        """Форматирует статистику по дням недели"""
+        days_map = {
+            0: "Понедельник",
+            1: "Вторник",
+            2: "Среда",
+            3: "Четверг",
+            4: "Пятница",
+            5: "Суббота",
+            6: "Воскресенье"
+        }
+
+        text = ""
+        for day_num, count in weekly_stats.items():
+            day_name = days_map.get(day_num, f"День {day_num}")
+            text += f"• **{day_name}:** {count} заявок\n"
+
+        return text
 
     @app_commands.command(name="логи", description="Показывает последние действия")
     @has_review_role()
